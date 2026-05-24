@@ -224,8 +224,11 @@ func startDaemon() error {
 	// Release the process so it runs independently
 	_ = cmd.Process.Release()
 
-	// Wait for daemon to become ready
-	for i := 0; i < 30; i++ {
+	// Wait for daemon to become ready. The daemon starts its IPC listener
+	// immediately and warms up the browser in the background, so this poll
+	// just needs to cover process startup + listener bind.
+	const maxAttempts = 150 // 150 × 200ms = 30s
+	for i := 0; i < maxAttempts; i++ {
 		time.Sleep(200 * time.Millisecond)
 		c, err := Connect()
 		if err != nil {
@@ -237,7 +240,7 @@ func startDaemon() error {
 			return nil
 		}
 	}
-	return clierrors.DaemonError("daemon did not start within 6 seconds", nil)
+	return clierrors.DaemonError("daemon did not start within 30 seconds", nil)
 }
 
 // StopDaemon sends a shutdown command to the running daemon.
