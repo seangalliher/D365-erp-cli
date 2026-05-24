@@ -172,17 +172,10 @@ func runDaemonForeground(idleTimeoutSec int) error {
 		Visible: true, // Visible for login; goes headless once session is cached.
 	})
 	if err != nil {
+		fmt.Fprintf(os.Stderr, "[d365-daemon] error: cannot create form handler: %v\n", err)
 		return fmt.Errorf("cannot create form handler: %w", err)
 	}
 	defer fh.Close()
-
-	// Eagerly start the browser session so login happens before any
-	// commands are sent. This avoids client read deadline timeouts.
-	fmt.Fprintln(os.Stderr, "[d365-daemon] starting browser session (complete login if prompted)...")
-	if err := fh.WarmUp(context.Background()); err != nil {
-		return fmt.Errorf("browser session failed to start: %w", err)
-	}
-	fmt.Fprintln(os.Stderr, "[d365-daemon] browser session ready")
 
 	cfg := daemon.ServerConfig{
 		IdleTimeout: time.Duration(idleTimeoutSec) * time.Second,
@@ -201,5 +194,21 @@ func runDaemonForeground(idleTimeoutSec int) error {
 		srv.Stop()
 	}()
 
-	return srv.ListenAndServe(ctx)
+	// Warm up the browser in the background so the IPC server can start
+	// accepting Ping/status requests immediately. The handler's ensureReady
+	// will block any actual form command until warm-up completes.
+	go func() {
+		fmt.Fprintln(os.Stderr, "[d365-daemon] starting browser session in background (complete login if prompted)...")
+		if err := fh.WarmUp(context.Background()); err != nil {
+			fmt.Fprintf(os.Stderr, "[d365-daemon] error: browser session failed to start: %v\n", err)
+			return
+		}
+		fmt.Fprintln(os.Stderr, "[d365-daemon] browser session ready")
+	}()
+
+	if err := srv.ListenAndServe(ctx); err != nil {
+		fmt.Fprintf(os.Stderr, "[d365-daemon] error: %v\n", err)
+		return err
+	}
+	return nil
 }

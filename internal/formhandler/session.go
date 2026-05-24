@@ -54,6 +54,17 @@ func newBrowserSession(ctx context.Context, cfg browserConfig) (*browserSession,
 
 	cfg.logger.Printf("launching browser (visible: %v, profile: %s)", cfg.visible, dataDir)
 
+	// Wipe stale Chromium singleton lock files from any previous crashed daemon.
+	// These prevent new launches with no useful error otherwise.
+	for _, name := range []string{"SingletonLock", "SingletonCookie", "SingletonSocket"} {
+		p := filepath.Join(dataDir, name)
+		if err := os.Remove(p); err == nil {
+			cfg.logger.Printf("removed stale lock file: %s", name)
+		} else if !os.IsNotExist(err) {
+			cfg.logger.Printf("could not remove %s: %v", name, err)
+		}
+	}
+
 	// Install Playwright browsers if not already present.
 	if err := playwright.Install(&playwright.RunOptions{Browsers: []string{"chromium"}}); err != nil {
 		cfg.logger.Printf("playwright install warning: %v", err)
